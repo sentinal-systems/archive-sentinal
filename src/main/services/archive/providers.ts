@@ -1,0 +1,199 @@
+import type { HistoricalProvider, TimelineEvent } from '@shared/types'
+import { fetchPaced, familyPacer, type Pacer } from './rate-limit'
+
+const UA = 'ArchiveSentinel/0.1 (+https://sentinal-systems.uk)'
+// Wayback domain scans are server-side heavy and routinely exceed 20s on
+// densely-archived domains. 30s upper bound; on timeout we degrade to a
+// narrower exact-URL query rather than keep the operator waiting.
+const TIMEOUT_MS = 20_000
+const CDX_TIMEOUT_MS = 30_000
+
+async function fetchJson(url: string, timeoutMs = TIMEOUT_MS, pacer?: Pacer): Promise<unknown> {
+  const res = await fetchPaced(url, {
+    timeoutMs,
+    pacer,
+    headers: { 'User-Agent': UA, Accept: 'application/json' },
+  })
+  if (!res.ok) throw new Error(`HTTP ${res.status} ${res.statusText}`)
+  return res.json()
+}
+
+/** Wayback Machine — CDX index + Availability API. */
+class WaybackProvider implements HistoricalProvider {
+  id = 'wayback'
+  name = 'Wayback Machine (CDX + Availability)'
+  note?: string
+  // CDX + Availability + advancedsearch are all Internet Archive — one
+  // shared family budget (~1 req/sec sustained, burst 5).
+  private pacer = familyPacer('internet-archive', 1, 5)
+
+  async search(target: string): Promise<TimelineEvent[]> {
+    this.note = undefined
+    const events: TimelineEvent[] = []
+
+    const q = encodeURIComponent(target)
+    const isDomain = !target.includes('/') && !target.includes('youtu')
+    const fields = 'timestamp,original,statuscode,mimetype,digest'
+    const exactCdx = `https://web.archive.org/cdx/search/cdx?url=${q}&output=json&fl=${fields}&collapse=digest&limit=1000`
+    const domainCdx = `https://web.archive.org/cdx/search/cdx?url=${q}&matchType=domain&output=json&fl=${fields}&collapse=timestamp:6&limit=2000`
+    const apexCdx = `https://web.archive.org/cdx/search/cdx?url=${q}&output=json&fl=${fields}&collapse=timestamp:6&limit=2000`
+
+    let rows: string[][]
+    try {
+      rows = (await fetchJson(isDomain ? domainCdx : exactCdx, CDX_TIMEOUT_MS, this.pacer)) as string[][]
+    } catch (e) {
+      const primary = e instanceof Error ? e.message : String(e)
+      if (!isDomain) throw new Error(`CDX query failed: ${primary}`)
+      // Densely-archived domains can exceed the scan budget — degrade to
+      // the apex URL rather than block the whole query.
+      try {
+        rows = (await fetchJson(apexCdx, CDX_TIMEOUT_MS, this.pacer)) as string[][]
+        this.note = `domain scan failed (${primary}) — apex-only fallback`
+      } catch (e2) {
+        const secondary = e2 instanceof Error ? e2.message : String(e2)
+        throw new Error(`CDX query failed: ${primary}; apex fallback: ${secondary}`)
+      }
+    }
+
+    for (const r of rows.slice(1)) {
+      const [ts, original, status, mime, digest] = r
+      if (!ts || !original) continue
+      const epoch = Math.floor(Date.parse(`${ts.slice(0, 4)}-${ts.slice(4, 6)}-${ts.slice(6, 8)}T00:00:00Z`) / 1000)
+      if (!Number.isFinite(epoch)) continue
+      const iso = `${ts.slice(0, 4)}-${ts.slice(4, 6)}-${ts.slice(6, 8)}T00:00:00.000Z`
+      events.push({
+        timestamp: iso,
+        epoch,
+        kind: 'snapshot',
+        title: `${ts.slice(0, 4)}-${ts.slice(4, 6)}-${ts.slice(6, 8)} · ${original.slice(0, 120)}`,
+        url: `https://web.archive.org/web/${ts}/${original}`,
+        source: this.id,
+        statusCode: status ? parseInt(status, 10) : undefined,
+        mimeType: mime || undefined,
+        digest: digest || undefined,
+        confidence: 'high',
+        citation: `web.archive.org CDX snapshot ${ts} of ${original}`,
+      })
+    }
+
+    // Availability API — closest snapshot for exact URL.
+    if (!isDomain) {
+      try {
+        const avail = (await fetchJson(`https://archive.org/wayback/available?url=${q}`, TIMEOUT_MS, this.pacer)) as {
+          archived_snapshots?: { closest?: { url?: string; timestamp?: string; status?: string } }
+        }
+        const c = avail.archived_snapshots?.closest
+        if (c?.timestamp && c.url) {
+          const ts = c.timestamp.replace(/\D/g, '')
+          const epoch = Math.floor(Date.parse(`${ts.slice(0, 4)}-${ts.slice(4, 6)}-${ts.slice(6, 8)}T00:00:00Z`) / 1000)
+          events.push({
+            timestamp: new Date(epoch * 1000).toISOString(),
+            epoch,
+            kind: 'closest',
+            title: `Closest snapshot (${c.status ?? 'found'})`,
+            url: c.url,
+            source: this.id,
+            confidence: 'high',
+            citation: `archive.org Wayback Availability API for ${target}`,
+          })
+        }
+      } catch {
+        // Availability is best-effort — CDX result still stands.
+      }
+    }
+
+    return events
+  }
+}
+
+/** Archive.org — metadata/advancedsearch for items mentioning the target. */
+class ArchiveOrgProvider implements HistoricalProvider {
+  id = 'archiveorg'
+  name = 'Archive.org Metadata Search'
+  private pacer = familyPacer('internet-archive', 1, 5)
+
+  async search(target: string): Promise<TimelineEvent[]> {
+    const q = `(${encodeURIComponent(target)})`
+    const url =
+      `https://archive.org/advancedsearch.php?q=${q}` +
+      `&fl[]=identifier&fl[]=title&fl[]=date&fl[]=mediatype&rows=50&page=1&output=json`
+    const data = (await fetchJson(url, TIMEOUT_MS, this.pacer)) as {
+      response?: { docs?: { identifier?: string; title?: string; date?: string; mediatype?: string }[] }
+    }
+    const docs = data.response?.docs ?? []
+    return docs.map((d) => {
+      const iso = d.date ? new Date(d.date).toISOString() : new Date(0).toISOString()
+      const epoch = Math.floor(new Date(iso).getTime() / 1000)
+      return {
+        timestamp: iso,
+        epoch: Number.isFinite(epoch) ? epoch : 0,
+        kind: 'item' as const,
+        title: `${d.title ?? d.identifier ?? 'untitled'} [${d.mediatype ?? 'unknown'}]`,
+        url: `https://archive.org/details/${d.identifier}`,
+        source: this.id,
+        confidence: 'medium' as const,
+        citation: `archive.org advancedsearch item ${d.identifier}`,
+      }
+    })
+  }
+}
+
+/** Common Crawl — public index API over recent crawls. */
+class CommonCrawlProvider implements HistoricalProvider {
+  id = 'commoncrawl'
+  name = 'Common Crawl Index'
+  private pacer = familyPacer('common-crawl', 2, 4)
+
+  async search(target: string): Promise<TimelineEvent[]> {
+    const collinfo = (await fetchJson('https://index.commoncrawl.org/collinfo.json', TIMEOUT_MS, this.pacer)) as {
+      id: string; name: string
+    }[]
+    // Latest 2 crawls only — older history is archive.org's job.
+    const recent = collinfo.slice(0, 2)
+    const events: TimelineEvent[] = []
+
+    for (const col of recent) {
+      const isDomain = !target.includes('/')
+      const u = isDomain
+        ? `https://index.commoncrawl.org/${col.id}-index?url=${encodeURIComponent(target)}&matchType=domain&output=json&limit=500`
+        : `https://index.commoncrawl.org/${col.id}-index?url=${encodeURIComponent(target)}&output=json&limit=200`
+      const res = await fetchPaced(u, {
+        timeoutMs: TIMEOUT_MS,
+        pacer: this.pacer,
+        headers: { 'User-Agent': UA },
+      })
+      if (!res.ok) continue
+      const text = await res.text()
+      for (const line of text.split('\n')) {
+        if (!line.trim()) continue
+        try {
+          const row = JSON.parse(line) as {
+            url?: string; timestamp?: string; status?: string; mime?: string; digest?: string
+          }
+          if (!row.timestamp || !row.url) continue
+          const iso = `${row.timestamp.slice(0, 4)}-${row.timestamp.slice(4, 6)}-${row.timestamp.slice(6, 8)}T00:00:00.000Z`
+          const epoch = Math.floor(Date.parse(iso) / 1000)
+          if (!Number.isFinite(epoch)) continue
+          events.push({
+            timestamp: iso,
+            epoch,
+            kind: 'capture',
+            title: `${row.timestamp.slice(0, 8)} · ${row.url.slice(0, 120)}`,
+            url: row.url,
+            source: this.id,
+            statusCode: row.status ? parseInt(row.status, 10) : undefined,
+            mimeType: row.mime || undefined,
+            digest: row.digest || undefined,
+            confidence: 'medium',
+            citation: `Common Crawl ${col.name} index record for ${row.url}`,
+          })
+        } catch { /* skip malformed lines */ }
+      }
+    }
+    return events
+  }
+}
+
+export function createProviders(): HistoricalProvider[] {
+  return [new WaybackProvider(), new ArchiveOrgProvider(), new CommonCrawlProvider()]
+}
