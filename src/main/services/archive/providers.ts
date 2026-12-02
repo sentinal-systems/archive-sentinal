@@ -1,4 +1,4 @@
-import type { HistoricalProvider, TimelineEvent } from '@shared/types'
+import type { CompiledQuery, HistoricalProvider, TimelineEvent } from '@shared/types'
 import { fetchPaced, familyPacer, type Pacer } from './rate-limit'
 
 const UA = 'ArchiveSentinel/0.1 (+https://sentinal-systems.uk)'
@@ -27,16 +27,24 @@ class WaybackProvider implements HistoricalProvider {
   // shared family budget (~1 req/sec sustained, burst 5).
   private pacer = familyPacer('internet-archive', 1, 5)
 
-  async search(target: string): Promise<TimelineEvent[]> {
+  async search(query: CompiledQuery): Promise<TimelineEvent[]> {
     this.note = undefined
+    const target = query.primaryTarget ?? query.raw
     const events: TimelineEvent[] = []
+    if (!target.trim()) {
+      this.note = 'no URL/domain target — index providers skipped'
+      return events
+    }
 
     const q = encodeURIComponent(target)
     const isDomain = !target.includes('/') && !target.includes('youtu')
     const fields = 'timestamp,original,statuscode,mimetype,digest'
-    const exactCdx = `https://web.archive.org/cdx/search/cdx?url=${q}&output=json&fl=${fields}&collapse=digest&limit=1000`
-    const domainCdx = `https://web.archive.org/cdx/search/cdx?url=${q}&matchType=domain&output=json&fl=${fields}&collapse=timestamp:6&limit=2000`
-    const apexCdx = `https://web.archive.org/cdx/search/cdx?url=${q}&output=json&fl=${fields}&collapse=timestamp:6&limit=2000`
+    const fd = query.from?.replace(/-/g, '')
+    const td = query.to?.replace(/-/g, '')
+    const dp = `${fd ? `&from=${fd}` : ''}${td ? `&to=${td}` : ''}`
+    const exactCdx = `https://web.archive.org/cdx/search/cdx?url=${q}&output=json&fl=${fields}&collapse=digest&limit=5000${dp}`
+    const domainCdx = `https://web.archive.org/cdx/search/cdx?url=${q}&matchType=domain&output=json&fl=${fields}&collapse=timestamp:6&limit=5000${dp}`
+    const apexCdx = `https://web.archive.org/cdx/search/cdx?url=${q}&output=json&fl=${fields}&collapse=timestamp:6&limit=5000${dp}`
 
     let rows: string[][]
     try {
@@ -112,8 +120,9 @@ class ArchiveOrgProvider implements HistoricalProvider {
   name = 'Archive.org Metadata Search'
   private pacer = familyPacer('internet-archive', 1, 5)
 
-  async search(target: string): Promise<TimelineEvent[]> {
-    const q = `(${encodeURIComponent(target)})`
+  async search(query: CompiledQuery): Promise<TimelineEvent[]> {
+    const terms = query.terms.length ? query.terms.join(' ') : query.raw
+    const q = `(${encodeURIComponent(terms)})`
     const url =
       `https://archive.org/advancedsearch.php?q=${q}` +
       `&fl[]=identifier&fl[]=title&fl[]=date&fl[]=mediatype&rows=50&page=1&output=json`
@@ -142,9 +151,15 @@ class ArchiveOrgProvider implements HistoricalProvider {
 class CommonCrawlProvider implements HistoricalProvider {
   id = 'commoncrawl'
   name = 'Common Crawl Index'
+  note?: string
   private pacer = familyPacer('common-crawl', 2, 4)
 
-  async search(target: string): Promise<TimelineEvent[]> {
+  async search(query: CompiledQuery): Promise<TimelineEvent[]> {
+    const target = query.primaryTarget ?? query.raw
+    if (!target.trim()) {
+      this.note = 'no URL/domain target — index providers skipped'
+      return []
+    }
     const collinfo = (await fetchJson('https://index.commoncrawl.org/collinfo.json', TIMEOUT_MS, this.pacer)) as {
       id: string; name: string
     }[]
@@ -171,6 +186,9 @@ class CommonCrawlProvider implements HistoricalProvider {
             url?: string; timestamp?: string; status?: string; mime?: string; digest?: string
           }
           if (!row.timestamp || !row.url) continue
+          const fd = query.from?.replace(/-/g, '')
+          const td = query.to?.replace(/-/g, '')
+          if ((fd && row.timestamp < fd) || (td && row.timestamp > td + '235959')) continue
           const iso = `${row.timestamp.slice(0, 4)}-${row.timestamp.slice(4, 6)}-${row.timestamp.slice(6, 8)}T00:00:00.000Z`
           const epoch = Math.floor(Date.parse(iso) / 1000)
           if (!Number.isFinite(epoch)) continue

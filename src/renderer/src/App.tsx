@@ -1,11 +1,16 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { ProviderReport, SearchResult } from '@shared/types'
+import type { ProviderReport, SearchArgs, SearchResult } from '@shared/types'
+import {
+  FONTS, PRESETS, applyTheme, loadThemeState, saveThemeState,
+  type ThemeState,
+} from './theme'
 
 declare global {
   interface Window {
     archiveApi: {
-      search: (target: string) => Promise<SearchResult>
+      search: (args: SearchArgs) => Promise<SearchResult>
       providers: () => Promise<{ id: string; name: string }[]>
+      openExternal: (url: string) => Promise<void>
     }
   }
 }
@@ -77,21 +82,38 @@ function groupByMonth(events: SearchResult['events']) {
 
 export function App() {
   const [query, setQuery] = useState('')
+  const [keywords, setKeywords] = useState('')
+  const [from, setFrom] = useState('')
+  const [to, setTo] = useState('')
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState<SearchResult | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [providers, setProviders] = useState<{ id: string; name: string }[]>([])
+  const [theme, setTheme] = useState<ThemeState>(() => loadThemeState())
+  const [showSettings, setShowSettings] = useState(false)
 
   useEffect(() => {
     window.archiveApi.providers().then(setProviders).catch(() => {})
   }, [])
 
+  useEffect(() => {
+    applyTheme(theme)
+    saveThemeState(theme)
+  }, [theme])
+
   async function run() {
-    if (!query.trim() || busy) return
+    if ((!query.trim() && !keywords.trim()) || busy) return
     setBusy(true)
     setError(null)
     try {
-      setResult(await window.archiveApi.search(query.trim()))
+      setResult(
+        await window.archiveApi.search({
+          query: query.trim(),
+          keywords: keywords.trim() || undefined,
+          from: from || undefined,
+          to: to || undefined,
+        }),
+      )
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     } finally {
@@ -105,24 +127,97 @@ export function App() {
   return (
     <div className="app">
       <header>
-        <h1>Archive Sentinel</h1>
-        <p className="sub">Time Machine Search — one query, every archive.</p>
+        <div className="header-row">
+          <div>
+            <h1>Archive Sentinel</h1>
+            <p className="sub">Time Machine Search — one query, every archive.</p>
+          </div>
+          <button className="gear" onClick={() => setShowSettings((v) => !v)} title="Appearance">⚙</button>
+        </div>
       </header>
+
+      {showSettings && (
+        <section className="settings">
+          <label>
+            Theme
+            <select
+              value={theme.presetId}
+              onChange={(e) => setTheme({ ...theme, presetId: e.target.value })}
+            >
+              {PRESETS.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </select>
+          </label>
+          <label>
+            Font
+            <select
+              value={theme.fontId}
+              onChange={(e) => setTheme({ ...theme, fontId: e.target.value })}
+            >
+              {FONTS.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
+            </select>
+          </label>
+          <label>
+            Accent
+            <input
+              type="color"
+              value={theme.accent ?? '#4fc3f7'}
+              onChange={(e) => setTheme({ ...theme, accent: e.target.value })}
+            />
+          </label>
+          <button className="ghost" onClick={() => setTheme(loadThemeState())}>Reset</button>
+        </section>
+      )}
 
       <div className="searchbar">
         <input
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && run()}
-          placeholder="Domain, URL, or search term — e.g. example.com or a YouTube link"
+          placeholder="Target — URL, domain, name, or describe the thing…"
           spellCheck={false}
         />
-        <button onClick={run} disabled={busy || !query.trim()}>
+      </div>
+      <div className="searchbar sub-row">
+        <input
+          value={keywords}
+          onChange={(e) => setKeywords(e.target.value)}
+          onKeyDown={(e) => e.key === 'Enter' && run()}
+          placeholder="Keywords / description (optional)"
+          spellCheck={false}
+        />
+        <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} title="From date" />
+        <input type="date" value={to} onChange={(e) => setTo(e.target.value)} title="To date" />
+        <button onClick={run} disabled={busy || (!query.trim() && !keywords.trim())}>
           {busy ? 'Searching…' : 'Search archives'}
         </button>
       </div>
 
       {error && <div className="error">{error}</div>}
+
+      {result?.interpretation && (
+        <section className="interp">
+          <h2>
+            Query interpretation{' '}
+            {result.interpretation.ai && <span className="ai-badge">AI-assisted</span>}
+          </h2>
+          <div className="chips">
+            {result.interpretation.primaryTarget && (
+              <span className="chip ok">target: {result.interpretation.primaryTarget}</span>
+            )}
+            {result.interpretation.terms.map((t, i) => (
+              <span key={i} className="chip">{t}</span>
+            ))}
+            {(result.interpretation.from || result.interpretation.to) && (
+              <span className="chip">
+                dates: {result.interpretation.from ?? '…'} → {result.interpretation.to ?? '…'}
+              </span>
+            )}
+          </div>
+          {result.interpretation.notes.length > 0 && (
+            <p className="meta">{result.interpretation.notes.join(' · ')}</p>
+          )}
+        </section>
+      )}
 
       {result && (
         <>
@@ -163,7 +258,15 @@ export function App() {
                       <span className="title">{e.title}</span>
                       <span className="src">{e.source}</span>
                       {e.url && (
-                        <a href={e.url} target="_blank" rel="noreferrer">open ↗</a>
+                        <a
+                          href={e.url}
+                          onClick={(ev) => {
+                            ev.preventDefault()
+                            window.archiveApi.openExternal(e.url!)
+                          }}
+                        >
+                          open ↗
+                        </a>
                       )}
                     </li>
                   ))}

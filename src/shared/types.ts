@@ -39,9 +39,34 @@ export interface ProviderReport {
   cached?: boolean
 }
 
+/** Output of the query-understanding stage. `ai` marks LLM-assisted compiles. */
+export interface CompiledQuery {
+  /** Original user input. */
+  raw: string
+  /** Best URL/domain target for index providers (Wayback, Common Crawl). */
+  primaryTarget?: string
+  /** Keywords/entities for full-text providers (Archive.org). */
+  terms: string[]
+  /** Human-readable interpretation notes shown to the operator. */
+  notes: string[]
+  /** Inclusive date bounds, YYYY-MM-DD. */
+  from?: string
+  to?: string
+  ai: boolean
+}
+
+/** What the UI sends for one search. */
+export interface SearchArgs {
+  query: string
+  keywords?: string
+  from?: string
+  to?: string
+}
+
 export interface SearchResult {
   query: string
   searchedAt: string
+  interpretation?: CompiledQuery
   events: TimelineEvent[]
   providers: ProviderReport[]
 }
@@ -51,5 +76,5 @@ export interface HistoricalProvider {
   name: string
   /** Set by the provider during search() to surface degradation in reports. */
   note?: string
-  search(target: string): Promise<TimelineEvent[]>
+  search(query: CompiledQuery): Promise<TimelineEvent[]>
 }

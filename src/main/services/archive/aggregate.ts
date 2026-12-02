@@ -2,8 +2,9 @@ import { createHash } from 'crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs'
 import { join } from 'path'
 import { getDataDir } from '../../runtime-paths'
-import type { HistoricalProvider, ProviderReport, SearchResult, TimelineEvent } from '@shared/types'
+import type { ProviderReport, SearchArgs, SearchResult, TimelineEvent } from '@shared/types'
 import { createProviders } from './providers'
+import { compileQuery } from './query-understand'
 
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000
 
@@ -41,19 +42,21 @@ export function listProviders(): { id: string; name: string }[] {
 }
 
 /**
- * Time Machine Search — fan out to all providers, normalise, merge.
- * Partial failure is a feature: failed providers are reported, not fatal.
+ * Time Machine Search — compile the query, fan out to all providers,
+ * normalise, merge, date-filter. Partial failure is a feature: failed
+ * providers are reported, not fatal.
  */
-export async function searchArchive(target: string): Promise<SearchResult> {
-  const clean = target.trim()
-  if (!clean) throw new Error('Empty query')
+export async function searchArchive(args: SearchArgs): Promise<SearchResult> {
+  const compiled = await compileQuery(args)
+  if (!compiled.raw && compiled.terms.length === 0) throw new Error('Empty query')
 
-  const cached = readCache(clean)
+  const cacheKey = [compiled.raw, args.keywords ?? '', compiled.from ?? '', compiled.to ?? ''].join('|')
+  const cached = readCache(cacheKey)
   if (cached && Date.now() - cached.at < CACHE_TTL_MS) {
     return { ...cached.result, providers: cached.result.providers.map((p) => ({ ...p, cached: true })) }
   }
 
-  const settled = await Promise.allSettled(providers.map((p) => p.search(clean)))
+  const settled = await Promise.allSettled(providers.map((p) => p.search(compiled)))
 
   const events: TimelineEvent[] = []
   const reports: ProviderReport[] = []
@@ -69,9 +72,14 @@ export async function searchArchive(target: string): Promise<SearchResult> {
     }
   })
 
+  // Date filter (applies uniformly across providers).
+  const fromEpoch = compiled.from ? Date.parse(`${compiled.from}T00:00:00Z`) / 1000 : -Infinity
+  const toEpoch = compiled.to ? Date.parse(`${compiled.to}T23:59:59Z`) / 1000 : Infinity
+
   // Normalise + merge: dedupe on (timestamp, url), sort ascending.
   const seen = new Set<string>()
   const merged = events
+    .filter((e) => e.epoch >= fromEpoch && e.epoch <= toEpoch)
     .filter((e) => {
       const k = `${e.timestamp}|${e.url ?? e.title}`
       if (seen.has(k)) return false
@@ -81,11 +89,12 @@ export async function searchArchive(target: string): Promise<SearchResult> {
     .sort((a, b) => a.epoch - b.epoch)
 
   const result: SearchResult = {
-    query: clean,
+    query: compiled.raw || compiled.terms.join(' '),
     searchedAt: new Date().toISOString(),
+    interpretation: compiled,
     events: merged,
     providers: reports,
   }
-  writeCache(clean, result)
+  writeCache(cacheKey, result)
   return result
 }
