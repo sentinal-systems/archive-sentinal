@@ -26,6 +26,22 @@ function rawUrl(playback: string): string {
   return playback.replace(/\/web\/(\d{14})\//, '/web/$1id_/')
 }
 
+const NAMED_ENTITIES: Record<string, string> = {
+  amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ',
+  deg: '°', pound: '£', euro: '€', copy: '©', reg: '®',
+  hellip: '…', mdash: '—', ndash: '–', lsquo: '‘', rsquo: '’',
+  ldquo: '“', rdquo: '”', times: '×', divide: '÷',
+}
+
+function decodeEntities(s: string): string {
+  return s
+    .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)))
+    .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(parseInt(d, 10)))
+    .replace(/&([a-z]+);/gi, (m, name) => NAMED_ENTITIES[name.toLowerCase()] ?? m)
+}
+
+const BLOCK_TAG = /<(p|div|li|tr|td|th|h[1-6]|br|section|article|header|footer|nav|ul|ol|table|blockquote|pre)[^>]*>/gi
+
 async function fetchText(playbackUrl: string): Promise<string[]> {
   const res = await fetchPaced(rawUrl(playbackUrl), {
     timeoutMs: 30_000,
@@ -34,17 +50,15 @@ async function fetchText(playbackUrl: string): Promise<string[]> {
   })
   if (!res.ok) throw new Error(`HTTP ${res.status}`)
   const html = (await res.text()).slice(0, MAX_CHARS)
-  return html
-    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
-    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
-    .replace(/<[^>]+>/g, '\n')
-    .replace(/&nbsp;/g, ' ')
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
+  return decodeEntities(
+    html
+      .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+      .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+      .replace(BLOCK_TAG, '\n')
+      .replace(/<[^>]+>/g, ' '),
+  )
     .split('\n')
-    .map((l) => l.trim())
+    .map((l) => l.replace(/\s+/g, ' ').trim())
     .filter((l) => l.length > 0)
     .slice(0, MAX_LINES)
 }
