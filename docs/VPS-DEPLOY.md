@@ -144,7 +144,9 @@ Verify:
 
 ```bash
 curl -s -o /dev/null -w '%{http_code}\n' https://sentinal-systems.uk/archive/          # 200
-curl -s 'https://sentinal-systems.uk/api/archive/cdx/?url=example.com&output=json&limit=1' | head -c 200   # JSON rows
+# NOTE: proxy is allowlist-strict — bare /api/archive/cdx?... returns 403 by design.
+# Correct probe path includes /search/cdx:
+curl -s 'https://sentinal-systems.uk/api/archive/cdx/search/cdx?url=example.com&output=json&limit=1' | head -c 200   # JSON rows
 ```
 
 Then load `/archive/` in a browser, run a search, confirm Wayback events
