@@ -137,10 +137,12 @@ export function App() {
   const [selected, setSelected] = useState<TimelineEvent | null>(null)
   const [cases, setCases] = useState<CaseEntry[]>([])
   const [lastArgs, setLastArgs] = useState<SearchArgs | null>(null)
-  const [pinA, setPinA] = useState<TimelineEvent | null>(null)
-  const [pinB, setPinB] = useState<TimelineEvent | null>(null)
-  const [diff, setDiff] = useState<Awaited<ReturnType<Window['archiveApi']['diff']>> | null>(null)
-  const [diffBusy, setDiffBusy] = useState(false)
+  const [tray, setTray] = useState<TimelineEvent[]>([])
+  const [baseIdx, setBaseIdx] = useState(0)
+  const [cmpResults, setCmpResults] = useState<
+    { event: TimelineEvent; diff: Awaited<ReturnType<Window['archiveApi']['diff']>> }[] | null
+  >(null)
+  const [cmpBusy, setCmpBusy] = useState(false)
 
   useEffect(() => {
     window.archiveApi.providers().then(setProviders).catch(() => {})
@@ -170,9 +172,9 @@ export function App() {
     setBusy(true)
     setError(null)
     setSelected(null)
-    setPinA(null)
-    setPinB(null)
-    setDiff(null)
+    setTray([])
+    setCmpResults(null)
+    setBaseIdx(0)
     try {
       const res = await window.archiveApi.search(a)
       setResult(res)
@@ -192,6 +194,32 @@ export function App() {
     }
   }
 
+  function addToCompare(e: TimelineEvent): void {
+    if (!e.url) return
+    setTray((t) => {
+      const i = t.indexOf(e)
+      if (i >= 0) return t.filter((x) => x !== e)
+      if (t.length >= 8) return t
+      return [...t, e]
+    })
+    setCmpResults(null)
+  }
+
+  async function runCompare(): Promise<void> {
+    const base = tray[baseIdx]
+    if (!base?.url || tray.length < 2) return
+    setCmpBusy(true)
+    try {
+      const others = tray.filter((_, i) => i !== baseIdx)
+      const diffs = await Promise.all(
+        others.map(async (event) => ({ event, diff: await window.archiveApi.diff(base.url!, event.url!) })),
+      )
+      setCmpResults(diffs)
+    } finally {
+      setCmpBusy(false)
+    }
+  }
+
   const groups = useMemo(() => (result ? groupByMonth(result.events) : []), [result])
   const okCount = result?.providers.filter((p: ProviderReport) => p.ok).length ?? 0
   const kindCounts = useMemo(() => {
@@ -201,7 +229,66 @@ export function App() {
   }, [result])
 
   return (
-    <div className="app">
+    <div className={tray.length > 0 ? 'app has-compare' : 'app'}>
+      {tray.length > 0 && (
+        <aside className="compare">
+          <div className="compare-head">
+            <strong>Compare</strong>
+            <button className="gear" onClick={() => { setTray([]); setCmpResults(null); setBaseIdx(0) }} title="Clear">✕</button>
+          </div>
+          <p className="meta">Click an item to set the baseline — every other capture diffs against it.</p>
+          {tray.map((e, i) => (
+            <div
+              key={i}
+              className={`compare-item${i === baseIdx ? ' is-base' : ''}`}
+              onClick={() => { setBaseIdx(i); setCmpResults(null) }}
+              title={e.title}
+            >
+              <span className="compare-radio">{i === baseIdx ? '●' : '○'}</span>
+              <span className="compare-label">
+                {e.timestamp.slice(0, 10)} · {e.title.slice(0, 42)}{e.title.length > 42 ? '…' : ''}
+              </span>
+              <button
+                className="case-del"
+                onClick={(ev) => {
+                  ev.stopPropagation()
+                  setTray((t) => t.filter((x) => x !== e))
+                  setCmpResults(null)
+                }}
+              >
+                ×
+              </button>
+            </div>
+          ))}
+          <button
+            className="ghost compare-run"
+            disabled={cmpBusy || tray.length < 2 || tray.filter((e) => e.url).length < 2}
+            onClick={runCompare}
+          >
+            {cmpBusy ? 'Diffing…' : `Diff ${tray.length - 1} capture${tray.length > 2 ? 's' : ''} vs baseline`}
+          </button>
+          {cmpResults?.map(({ event, diff }) => (
+            <details key={event.timestamp + event.url} className="compare-result">
+              <summary>
+                {event.timestamp.slice(0, 10)} — {diff.ok
+                  ? `${diff.unchanged} same · ${diff.removed.length}− · ${diff.added.length}+`
+                  : `failed: ${diff.error}`}
+              </summary>
+              {diff.ok && (
+                <div className="diff">
+                  {diff.removed.map((l, i) => (
+                    <div key={`r${i}`} className="diff-line diff-removed">− {l.slice(0, 200)}</div>
+                  ))}
+                  {diff.added.map((l, i) => (
+                    <div key={`a${i}`} className="diff-line diff-added">+ {l.slice(0, 200)}</div>
+                  ))}
+                  {diff.truncated && <p className="meta">(capped)</p>}
+                </div>
+              )}
+            </details>
+          ))}
+        </aside>
+      )}
       <header>
         <div className="header-row">
           <div>
@@ -392,15 +479,24 @@ export function App() {
                       <span className="title">{e.title}</span>
                       <span className="src">{e.source}</span>
                       {e.url && (
-                        <a
-                          href={e.url}
-                          onClick={(ev) => {
-                            ev.preventDefault()
-                            window.archiveApi.openExternal(e.url!)
-                          }}
-                        >
-                          open ↗
-                        </a>
+                        <>
+                          <button
+                            className="cmp-add"
+                            title={tray.includes(e) ? 'Remove from compare' : 'Add to compare'}
+                            onClick={(ev) => { ev.stopPropagation(); addToCompare(e) }}
+                          >
+                            {tray.includes(e) ? '✓' : '+'}
+                          </button>
+                          <a
+                            href={e.url}
+                            onClick={(ev) => {
+                              ev.preventDefault()
+                              window.archiveApi.openExternal(e.url!)
+                            }}
+                          >
+                            open ↗
+                          </a>
+                        </>
                       )}
                     </li>
                   ))}
@@ -474,62 +570,11 @@ export function App() {
               Copy citation
             </button>
             {selected.url && (
-              <>
-                <button
-                  className="ghost"
-                  title={pinA === selected ? 'Pinned as A' : 'Pin this capture as diff side A'}
-                  onClick={() => { setPinA(pinA === selected ? null : selected); setDiff(null) }}
-                >
-                  {pinA === selected ? 'A ✓' : 'Pin A'}
-                </button>
-                <button
-                  className="ghost"
-                  title={pinB === selected ? 'Pinned as B' : 'Pin this capture as diff side B'}
-                  onClick={() => { setPinB(pinB === selected ? null : selected); setDiff(null) }}
-                >
-                  {pinB === selected ? 'B ✓' : 'Pin B'}
-                </button>
-              </>
+              <button className="ghost" onClick={() => addToCompare(selected)}>
+                {tray.includes(selected) ? 'In compare ✓' : '+ Add to compare'}
+              </button>
             )}
           </div>
-          {pinA && pinB && pinA.url && pinB.url && (
-            <div className="export-row">
-              <button
-                className="ghost"
-                disabled={diffBusy}
-                onClick={async () => {
-                  setDiffBusy(true)
-                  try { setDiff(await window.archiveApi.diff(pinA.url!, pinB.url!)) }
-                  finally { setDiffBusy(false) }
-                }}
-              >
-                {diffBusy ? 'Diffing…' : `Diff ${pinA.timestamp.slice(0, 10)} → ${pinB.timestamp.slice(0, 10)}`}
-              </button>
-              <button className="ghost" onClick={() => { setPinA(null); setPinB(null); setDiff(null) }}>
-                Clear pins
-              </button>
-            </div>
-          )}
-          {diff && (
-            <div className="diff">
-              {!diff.ok ? (
-                <p className="meta">Diff failed: {diff.error}</p>
-              ) : (
-                <>
-                  <p className="meta">
-                    {diff.unchanged} unchanged lines · {diff.removed.length} removed · {diff.added.length} added
-                    {diff.truncated ? ' · (capped)' : ''}
-                  </p>
-                  {diff.removed.map((l, i) => (
-                    <div key={`r${i}`} className="diff-line diff-removed">− {l.slice(0, 200)}</div>
-                  ))}
-                  {diff.added.map((l, i) => (
-                    <div key={`a${i}`} className="diff-line diff-added">+ {l.slice(0, 200)}</div>
-                  ))}
-                </>
-              )}
-            </div>
-          )}
           {!waybackEmbedUrl(selected) && (
             <p className="meta">No in-app preview for this source — use Open ↗.</p>
           )}
