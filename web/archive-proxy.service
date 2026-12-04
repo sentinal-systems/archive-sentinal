@@ -1,0 +1,12 @@
+[Unit]
+Description=Archive Sentinal Wayback read-only proxy (127.0.0.1:8790)
+After=network.target
+
+[Service]
+ExecStart=/usr/bin/node /opt/archive-sentinel/web/archive-proxy.mjs
+Restart=always
+RestartSec=5
+User=root
+
+[Install]
+WantedBy=multi-user.target

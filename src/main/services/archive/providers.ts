@@ -1,5 +1,6 @@
 import type { CompiledQuery, HistoricalProvider, TimelineEvent } from '@shared/types'
 import { fetchPaced, familyPacer, type Pacer } from './rate-limit'
+import { endpoints as EP } from './endpoints'
 
 const UA = 'ArchiveSentinal/0.1 (+https://sentinal-systems.uk)'
 // Wayback domain scans are server-side heavy and routinely exceed 20s on
@@ -42,9 +43,9 @@ class WaybackProvider implements HistoricalProvider {
     const fd = query.from?.replace(/-/g, '')
     const td = query.to?.replace(/-/g, '')
     const dp = `${fd ? `&from=${fd}` : ''}${td ? `&to=${td}` : ''}`
-    const exactCdx = `https://web.archive.org/cdx/search/cdx?url=${q}&output=json&fl=${fields}&collapse=digest&limit=5000${dp}`
-    const domainCdx = `https://web.archive.org/cdx/search/cdx?url=${q}&matchType=domain&output=json&fl=${fields}&collapse=timestamp:6&limit=5000${dp}`
-    const apexCdx = `https://web.archive.org/cdx/search/cdx?url=${q}&output=json&fl=${fields}&collapse=timestamp:6&limit=5000${dp}`
+    const exactCdx = `${EP.wayback}/cdx/search/cdx?url=${q}&output=json&fl=${fields}&collapse=digest&limit=5000${dp}`
+    const domainCdx = `${EP.wayback}/cdx/search/cdx?url=${q}&matchType=domain&output=json&fl=${fields}&collapse=timestamp:6&limit=5000${dp}`
+    const apexCdx = `${EP.wayback}/cdx/search/cdx?url=${q}&output=json&fl=${fields}&collapse=timestamp:6&limit=5000${dp}`
 
     let rows: string[][]
     try {
@@ -69,7 +70,7 @@ class WaybackProvider implements HistoricalProvider {
     for (const alias of query.aliases ?? []) {
       try {
         const aq = encodeURIComponent(alias)
-        const aliasCdx = `https://web.archive.org/cdx/search/cdx?url=${aq}&output=json&fl=${fields}&collapse=timestamp:6&limit=2000${dp}`
+        const aliasCdx = `${EP.wayback}/cdx/search/cdx?url=${aq}&output=json&fl=${fields}&collapse=timestamp:6&limit=2000${dp}`
         aliasRows.push((await fetchJson(aliasCdx, CDX_TIMEOUT_MS, this.pacer)) as string[][])
       } catch { /* alias failures are non-fatal */ }
     }
@@ -86,7 +87,7 @@ class WaybackProvider implements HistoricalProvider {
         epoch,
         kind: 'snapshot',
         title: `${ts.slice(0, 4)}-${ts.slice(4, 6)}-${ts.slice(6, 8)} · ${original.slice(0, 120)}`,
-        url: `https://web.archive.org/web/${ts}/${original}`,
+        url: `${EP.wayback}/web/${ts}/${original}`,
         target: original,
         source: this.id,
         statusCode: status ? parseInt(status, 10) : undefined,
@@ -100,7 +101,7 @@ class WaybackProvider implements HistoricalProvider {
     // Availability API — closest snapshot for exact URL.
     if (!isDomain) {
       try {
-        const avail = (await fetchJson(`https://archive.org/wayback/available?url=${q}`, TIMEOUT_MS, this.pacer)) as {
+        const avail = (await fetchJson(`${EP.archiveOrg}/wayback/available?url=${q}`, TIMEOUT_MS, this.pacer)) as {
           archived_snapshots?: { closest?: { url?: string; timestamp?: string; status?: string } }
         }
         const c = avail.archived_snapshots?.closest
@@ -138,7 +139,7 @@ class ArchiveOrgProvider implements HistoricalProvider {
     const terms = query.terms.length ? query.terms.join(' ') : query.raw
     const q = `(${encodeURIComponent(terms)})`
     const url =
-      `https://archive.org/advancedsearch.php?q=${q}` +
+      `${EP.archiveOrg}/advancedsearch.php?q=${q}` +
       `&fl[]=identifier&fl[]=title&fl[]=date&fl[]=mediatype&rows=50&page=1&output=json`
     const data = (await fetchJson(url, TIMEOUT_MS, this.pacer)) as {
       response?: { docs?: { identifier?: string; title?: string; date?: string; mediatype?: string }[] }
@@ -157,7 +158,7 @@ class ArchiveOrgProvider implements HistoricalProvider {
         epoch,
         kind: 'item' as const,
         title: `${d.title ?? d.identifier ?? 'untitled'} [${d.mediatype ?? 'unknown'}]`,
-        url: `https://archive.org/details/${d.identifier}`,
+        url: `${EP.archiveOrg}/details/${d.identifier}`,
         target: `archive.org/details/${d.identifier}`,
         source: this.id,
         confidence: 'medium' as const,
@@ -180,7 +181,7 @@ class CommonCrawlProvider implements HistoricalProvider {
       this.note = 'no URL/domain target — index providers skipped'
       return []
     }
-    const collinfo = (await fetchJson('https://index.commoncrawl.org/collinfo.json', TIMEOUT_MS, this.pacer)) as {
+    const collinfo = (await fetchJson(`${EP.ccIndex}/collinfo.json`, TIMEOUT_MS, this.pacer)) as {
       id: string; name: string
     }[]
     // Latest 3 crawls — index service is flaky (504s common), older indexes
@@ -192,8 +193,8 @@ class CommonCrawlProvider implements HistoricalProvider {
     for (const col of recent) {
       const isDomain = !target.includes('/')
       const u = isDomain
-        ? `https://index.commoncrawl.org/${col.id}-index?url=${encodeURIComponent(target)}&matchType=domain&output=json&limit=500`
-        : `https://index.commoncrawl.org/${col.id}-index?url=${encodeURIComponent(target)}&output=json&limit=200`
+        ? `${EP.ccIndex}/${col.id}-index?url=${encodeURIComponent(target)}&matchType=domain&output=json&limit=500`
+        : `${EP.ccIndex}/${col.id}-index?url=${encodeURIComponent(target)}&output=json&limit=200`
       const res = await fetchPaced(u, {
         timeoutMs: TIMEOUT_MS,
         pacer: this.pacer,
@@ -272,7 +273,7 @@ class YouTubeProvider implements HistoricalProvider {
       // oEmbed — keyless, gives title/author even for region-blocked videos.
       try {
         const res = await fetchPaced(
-          `https://www.youtube.com/oembed?url=${encodeURIComponent(watchUrl)}&format=json`,
+          `${EP.ytOembed}?url=${encodeURIComponent(watchUrl)}&format=json`,
           { timeoutMs: TIMEOUT_MS, pacer: this.pacer, headers: { 'User-Agent': UA } },
         )
         if (res.ok) {
@@ -337,7 +338,7 @@ class YouTubeProvider implements HistoricalProvider {
       const handle = cm[1] ? `@${cm[1]}` : target
       try {
         const res = await fetchPaced(
-          `https://www.youtube.com/oembed?url=${encodeURIComponent(handle)}&format=json`,
+          `${EP.ytOembed}?url=${encodeURIComponent(handle)}&format=json`,
           { timeoutMs: TIMEOUT_MS, pacer: this.pacer, headers: { 'User-Agent': UA } },
         )
         if (res.ok) {

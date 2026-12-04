@@ -10,6 +10,7 @@
     "build": "electron-vite build",
     "preview": "electron-vite preview",
     "typecheck": "tsc --noEmit",
+    "build:web": "vite build --config vite.web.config.ts && node -e \"require('fs').renameSync('web/dist-archive-web/web.html','web/dist-archive-web/index.html')\"",
     "dist:win": "npm run build && electron-builder --win",
     "dist:portable": "npm run build && electron-builder --win portable"
   },
