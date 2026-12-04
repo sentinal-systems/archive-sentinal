@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { ProviderReport, SearchArgs, SearchResult } from '@shared/types'
+import type { ProviderReport, SearchArgs, SearchResult, TimelineEvent } from '@shared/types'
 import {
   FONTS, PRESETS, applyTheme, loadThemeState, saveThemeState,
   type ThemeState,
@@ -70,6 +70,40 @@ function exportMarkdown(r: SearchResult): void {
   download(`archive-sentinel-${r.query.replace(/[^a-z0-9]+/gi, '_')}.md`, lines.join('\n'), 'text/markdown')
 }
 
+interface HistoryEntry {
+  args: SearchArgs
+  at: string
+  events: number
+  okProviders: number
+}
+
+const HISTORY_KEY = 'archive-sentinel-history'
+const HISTORY_MAX = 15
+
+function loadHistory(): HistoryEntry[] {
+  try {
+    const raw = localStorage.getItem(HISTORY_KEY)
+    return raw ? (JSON.parse(raw) as HistoryEntry[]) : []
+  } catch {
+    return []
+  }
+}
+
+function pushHistory(entry: HistoryEntry): HistoryEntry[] {
+  const key = JSON.stringify(entry.args)
+  const next = [entry, ...loadHistory().filter((h) => JSON.stringify(h.args) !== key)].slice(0, HISTORY_MAX)
+  try { localStorage.setItem(HISTORY_KEY, JSON.stringify(next)) } catch { /* quota */ }
+  return next
+}
+
+/** Wayback if_ modifier — iframe-embed-safe playback URL. */
+function waybackEmbedUrl(e: TimelineEvent): string | null {
+  if (e.source !== 'wayback' || !e.target || !e.url) return null
+  const m = e.url.match(/\/web\/(\d{14})\//)
+  if (!m) return null
+  return `https://web.archive.org/web/${m[1]}if_/${e.target}`
+}
+
 function groupByMonth(events: SearchResult['events']) {
   const groups = new Map<string, SearchResult['events']>()
   for (const e of events) {
@@ -91,6 +125,8 @@ export function App() {
   const [providers, setProviders] = useState<{ id: string; name: string }[]>([])
   const [theme, setTheme] = useState<ThemeState>(() => loadThemeState())
   const [showSettings, setShowSettings] = useState(false)
+  const [history, setHistory] = useState<HistoryEntry[]>(() => loadHistory())
+  const [selected, setSelected] = useState<TimelineEvent | null>(null)
 
   useEffect(() => {
     window.archiveApi.providers().then(setProviders).catch(() => {})
@@ -101,17 +137,33 @@ export function App() {
     saveThemeState(theme)
   }, [theme])
 
-  async function run() {
-    if ((!query.trim() && !keywords.trim()) || busy) return
+  function fillFromArgs(a: SearchArgs): void {
+    setQuery(a.query ?? '')
+    setKeywords(a.keywords ?? '')
+    setFrom(a.from ?? '')
+    setTo(a.to ?? '')
+  }
+
+  async function run(args?: SearchArgs) {
+    const a: SearchArgs = args ?? {
+      query: query.trim(),
+      keywords: keywords.trim() || undefined,
+      from: from || undefined,
+      to: to || undefined,
+    }
+    if ((!a.query?.trim() && !a.keywords?.trim()) || busy) return
     setBusy(true)
     setError(null)
+    setSelected(null)
     try {
-      setResult(
-        await window.archiveApi.search({
-          query: query.trim(),
-          keywords: keywords.trim() || undefined,
-          from: from || undefined,
-          to: to || undefined,
+      const res = await window.archiveApi.search(a)
+      setResult(res)
+      setHistory(
+        pushHistory({
+          args: a,
+          at: res.searchedAt,
+          events: res.events.length,
+          okProviders: res.providers.filter((p) => p.ok).length,
         }),
       )
     } catch (e) {
@@ -123,6 +175,11 @@ export function App() {
 
   const groups = useMemo(() => (result ? groupByMonth(result.events) : []), [result])
   const okCount = result?.providers.filter((p: ProviderReport) => p.ok).length ?? 0
+  const kindCounts = useMemo(() => {
+    const c: Record<string, number> = {}
+    for (const e of result?.events ?? []) c[e.kind] = (c[e.kind] ?? 0) + 1
+    return c
+  }, [result])
 
   return (
     <div className="app">
@@ -192,6 +249,25 @@ export function App() {
         </button>
       </div>
 
+      {history.length > 0 && (
+        <div className="recent">
+          <span className="recent-label">Recent</span>
+          {history.map((h, i) => (
+            <button
+              key={i}
+              className="recent-chip"
+              title={`${h.at} · ${h.events} events · ${h.okProviders} providers`}
+              onClick={() => {
+                fillFromArgs(h.args)
+                run(h.args)
+              }}
+            >
+              {(h.args.query || h.args.keywords || '').slice(0, 40)}
+            </button>
+          ))}
+        </div>
+      )}
+
       {error && <div className="error">{error}</div>}
 
       {result?.interpretation && (
@@ -237,6 +313,19 @@ export function App() {
               {result.events.length} events · {okCount}/{result.providers.length} providers responded ·{' '}
               {new Date(result.searchedAt).toLocaleString()}
             </p>
+            {result.events.length > 0 && (
+              <div className="summary">
+                <span className="chip">first {result.events[0].timestamp.slice(0, 10)}</span>
+                <span className="chip">last {result.events[result.events.length - 1].timestamp.slice(0, 10)}</span>
+                <span className="chip">{result.events.length} events</span>
+                <span className="chip">{okCount}/{result.providers.length} providers</span>
+                {Object.entries(kindCounts).map(([k, n]) => (
+                  <span key={k} className="chip" style={{ borderColor: KIND_COLOR[k] ?? undefined }}>
+                    {n} {k}
+                  </span>
+                ))}
+              </div>
+            )}
             <div className="export-row">
               <button className="ghost" onClick={() => exportJson(result)}>Export JSON</button>
               <button className="ghost" onClick={() => exportMarkdown(result)}>Export report (.md)</button>
@@ -251,7 +340,11 @@ export function App() {
                 <div className="month-label">{month}</div>
                 <ul>
                   {evs.map((e, i) => (
-                    <li key={i}>
+                    <li
+                      key={i}
+                      className={selected === e ? 'sel' : undefined}
+                      onClick={() => setSelected(e)}
+                    >
                       <span className="dot" style={{ background: KIND_COLOR[e.kind] ?? '#888' }} />
                       <span className="date">{e.timestamp.slice(0, 10)}</span>
                       <span className="kind">{e.kind}</span>
@@ -281,6 +374,42 @@ export function App() {
         <p className="hint">
           Providers online: {providers.map((p) => p.name).join(' · ')}
         </p>
+      )}
+
+      {selected && (
+        <aside className="detail">
+          <div className="detail-head">
+            <strong>{selected.title}</strong>
+            <button className="gear" onClick={() => setSelected(null)} title="Close">✕</button>
+          </div>
+          <div className="meta">
+            {selected.timestamp.slice(0, 10)} · {selected.kind} · {selected.source}
+            {selected.statusCode ? ` · HTTP ${selected.statusCode}` : ''}
+            {selected.mimeType ? ` · ${selected.mimeType}` : ''}
+          </div>
+          {selected.target && <div className="meta detail-target">{selected.target}</div>}
+          {selected.digest && <div className="meta">digest: {selected.digest.slice(0, 16)}…</div>}
+          <div className="meta">Citation: {selected.citation}</div>
+          {waybackEmbedUrl(selected) && (
+            <iframe className="preview" src={waybackEmbedUrl(selected)!} sandbox="" title="Snapshot preview" />
+          )}
+          <div className="export-row">
+            {selected.url && (
+              <button className="ghost" onClick={() => window.archiveApi.openExternal(selected.url!)}>
+                Open snapshot ↗
+              </button>
+            )}
+            <button
+              className="ghost"
+              onClick={() => { try { navigator.clipboard.writeText(selected.citation) } catch { /* noop */ } }}
+            >
+              Copy citation
+            </button>
+          </div>
+          {!waybackEmbedUrl(selected) && (
+            <p className="meta">No in-app preview for this source — use Open ↗.</p>
+          )}
+        </aside>
       )}
     </div>
   )
