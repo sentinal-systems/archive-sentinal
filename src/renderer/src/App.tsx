@@ -244,7 +244,7 @@ export function App() {
         />
         <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} title="From date" />
         <input type="date" value={to} onChange={(e) => setTo(e.target.value)} title="To date" />
-        <button onClick={run} disabled={busy || (!query.trim() && !keywords.trim())}>
+        <button onClick={() => run()} disabled={busy || (!query.trim() && !keywords.trim())}>
           {busy ? 'Searching…' : 'Search archives'}
         </button>
       </div>

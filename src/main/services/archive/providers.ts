@@ -132,12 +132,17 @@ class ArchiveOrgProvider implements HistoricalProvider {
       response?: { docs?: { identifier?: string; title?: string; date?: string; mediatype?: string }[] }
     }
     const docs = data.response?.docs ?? []
-    return docs.map((d) => {
-      const iso = d.date ? new Date(d.date).toISOString() : new Date(0).toISOString()
-      const epoch = Math.floor(new Date(iso).getTime() / 1000)
-      return {
+    return docs.flatMap((d) => {
+      // Items without a parseable date aren't timeline evidence — skip
+      // rather than fabricate a 1970 epoch.
+      if (!d.date) return []
+      const parsed = new Date(d.date)
+      if (!Number.isFinite(parsed.getTime())) return []
+      const iso = parsed.toISOString()
+      const epoch = Math.floor(parsed.getTime() / 1000)
+      return [{
         timestamp: iso,
-        epoch: Number.isFinite(epoch) ? epoch : 0,
+        epoch,
         kind: 'item' as const,
         title: `${d.title ?? d.identifier ?? 'untitled'} [${d.mediatype ?? 'unknown'}]`,
         url: `https://archive.org/details/${d.identifier}`,
@@ -145,7 +150,7 @@ class ArchiveOrgProvider implements HistoricalProvider {
         source: this.id,
         confidence: 'medium' as const,
         citation: `archive.org advancedsearch item ${d.identifier}`,
-      }
+      }]
     })
   }
 }
