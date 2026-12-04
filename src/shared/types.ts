@@ -15,6 +15,9 @@ export interface TimelineEvent {
   kind: EventKind
   title: string
   url?: string
+  /** Canonical target URL — the thing being archived, not the playback link.
+   *  Used for dedupe/correlation across providers and schemes. */
+  target?: string
   /** Provider id that produced this event. */
   source: string
   statusCode?: number
