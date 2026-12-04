@@ -74,7 +74,7 @@ export async function fetchPaced(
         headers: opts.headers,
         signal: AbortSignal.timeout(opts.timeoutMs),
       })
-      if ((res.status === 429 || res.status === 503) && attempt < retries) {
+      if ([429, 502, 503, 504].includes(res.status) && attempt < retries) {
         const wait = retryAfterMs(res) ?? 1000 * 2 ** attempt
         await sleep(Math.min(wait, 30_000))
         continue

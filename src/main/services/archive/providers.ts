@@ -171,9 +171,11 @@ class CommonCrawlProvider implements HistoricalProvider {
     const collinfo = (await fetchJson('https://index.commoncrawl.org/collinfo.json', TIMEOUT_MS, this.pacer)) as {
       id: string; name: string
     }[]
-    // Latest 2 crawls only — older history is archive.org's job.
-    const recent = collinfo.slice(0, 2)
+    // Latest 3 crawls — index service is flaky (504s common), older indexes
+    // are a legitimate fallback for recent-ish history.
+    const recent = collinfo.slice(0, 3)
     const events: TimelineEvent[] = []
+    const failures: string[] = []
 
     for (const col of recent) {
       const isDomain = !target.includes('/')
@@ -185,7 +187,10 @@ class CommonCrawlProvider implements HistoricalProvider {
         pacer: this.pacer,
         headers: { 'User-Agent': UA },
       })
-      if (!res.ok) continue
+      if (!res.ok) {
+        failures.push(`${col.id}: HTTP ${res.status}`)
+        continue
+      }
       const text = await res.text()
       for (const line of text.split('\n')) {
         if (!line.trim()) continue
@@ -216,6 +221,11 @@ class CommonCrawlProvider implements HistoricalProvider {
           })
         } catch { /* skip malformed lines */ }
       }
+    }
+    if (events.length === 0 && failures.length > 0) {
+      this.note = `index queries failed (${failures.join('; ')})`
+    } else if (events.length === 0) {
+      this.note = 'no captures in recent indexes'
     }
     return events
   }
