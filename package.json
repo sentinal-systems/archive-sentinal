@@ -1,7 +1,8 @@
 {
-  "name": "archive-sentinel",
+  "name": "archive-sentinal",
   "version": "0.1.0",
   "description": "Historical web/media/evidence reconstruction — Time Machine Search over public archival APIs. Provider-layer aggregation, evidence-labelled output.",
+  "author": "Sentinal Systems",
   "main": "out/main/index.js",
   "private": true,
   "scripts": {
@@ -13,23 +14,39 @@
     "dist:portable": "npm run build && electron-builder --win portable"
   },
   "build": {
-    "appId": "uk.sentinal-systems.archive-sentinel",
-    "productName": "Archive Sentinel",
-    "directories": { "output": "./dist" },
-    "files": ["out/**/*", "package.json", "!**/*.map"],
+    "appId": "uk.sentinal-systems.archive-sentinal",
+    "productName": "Archive Sentinal",
+    "directories": {
+      "output": "./dist"
+    },
+    "files": [
+      "out/**/*",
+      "package.json",
+      "!**/*.map"
+    ],
     "win": {
       "target": [
-        { "target": "nsis", "arch": ["x64"] },
-        { "target": "portable", "arch": ["x64"] }
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
       ]
     },
     "nsis": {
-      "artifactName": "Archive-Sentinel-Setup-${version}.${ext}",
+      "artifactName": "Archive-Sentinal-Setup-${version}.${ext}",
       "oneClick": false,
       "allowToChangeInstallationDirectory": true
     },
     "portable": {
-      "artifactName": "Archive-Sentinel-${version}-portable.${ext}"
+      "artifactName": "Archive-Sentinal-${version}-portable.${ext}"
     }
   },
   "dependencies": {
@@ -42,6 +59,7 @@
     "@types/react-dom": "^18.3.0",
     "@vitejs/plugin-react": "^4.3.2",
     "electron": "^44.3.0",
+    "electron-builder": "^26.18.0",
     "electron-vite": "^2.3.0",
     "typescript": "^5.6.2",
     "vite": "^5.4.8"

@@ -12,7 +12,7 @@ function createWindow(): void {
     height: 840,
     minWidth: 900,
     minHeight: 600,
-    title: 'Archive Sentinel',
+    title: 'Archive Sentinal',
     backgroundColor: '#0b0e14',
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),

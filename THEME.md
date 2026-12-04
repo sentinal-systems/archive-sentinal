@@ -1,6 +1,6 @@
-# Theme Contract — Sentinel Design Runtime (candidate)
+# Theme Contract — Sentinal Design Runtime (candidate)
 
-Portable theming mechanism proven in Archive Sentinel. Designed to lift
+Portable theming mechanism proven in Archive Sentinal. Designed to lift
 into ops console, atlas, and workstation with minimal modification.
 
 ## The rule
@@ -40,12 +40,12 @@ is **operator preferences**, not application preferences:
 { "theme": "ops-console", "font": "inter", "accent": "#e0d42f", "density": "compact" }
 ```
 
-One preference blob → every Sentinel app renders the same visual
+One preference blob → every Sentinal app renders the same visual
 identity. Requires a shared storage seam (ops console already has a
 console-state pattern; Electron apps would need a small IPC or synced
 file). Do not build until a second consumer exists.
 
-## Observed (Archive Sentinel, first pass)
+## Observed (Archive Sentinal, first pass)
 
 Themes change cognitive mode, not just colour:
 

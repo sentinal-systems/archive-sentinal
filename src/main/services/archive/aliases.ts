@@ -7,7 +7,7 @@ import type { CompiledQuery } from '@shared/types'
  * cover all of them.
  */
 
-const UA = 'ArchiveSentinel/0.1 (+https://sentinal-systems.uk)'
+const UA = 'ArchiveSentinal/0.1 (+https://sentinal-systems.uk)'
 
 const HANDLE_RE = /youtube\.com\/@([A-Za-z0-9_.-]+)/i
 const CHANNEL_RE = /youtube\.com\/channel\/(UC[A-Za-z0-9_-]+)/i

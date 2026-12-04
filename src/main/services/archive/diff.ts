@@ -6,7 +6,7 @@ import { fetchPaced, familyPacer } from './rate-limit'
  * capped before diffing so pathological pages can't hang the UI.
  */
 
-const UA = 'ArchiveSentinel/0.1 (+https://sentinal-systems.uk)'
+const UA = 'ArchiveSentinal/0.1 (+https://sentinal-systems.uk)'
 const pacer = familyPacer('internet-archive', 1, 5)
 const MAX_CHARS = 400_000
 const MAX_LINES = 1_500

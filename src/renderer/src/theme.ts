@@ -31,7 +31,7 @@ export const FONTS: { id: string; label: string; stack: string }[] = [
 export const PRESETS: ThemePreset[] = [
   {
     id: 'sentinel-dark',
-    name: 'Sentinel Dark',
+    name: 'Sentinal Dark',
     vars: {
       bg: '#0b0e14', panel: '#12161f', border: '#232a38',
       text: '#d7dde8', dim: '#8b95a7', accent: '#4fc3f7',

@@ -1,5 +1,5 @@
 /**
- * Archive Sentinel — shared contracts.
+ * Archive Sentinal — shared contracts.
  * Providers emit raw shapes; the aggregator normalises everything into
  * these types. UI/investigation code only ever sees these.
  */

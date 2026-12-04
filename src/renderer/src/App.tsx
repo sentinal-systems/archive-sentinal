@@ -41,12 +41,12 @@ function download(name: string, content: string, mime: string): void {
 }
 
 function exportJson(r: SearchResult): void {
-  download(`archive-sentinel-${r.query.replace(/[^a-z0-9]+/gi, '_')}.json`, JSON.stringify(r, null, 2), 'application/json')
+  download(`archive-sentinal-${r.query.replace(/[^a-z0-9]+/gi, '_')}.json`, JSON.stringify(r, null, 2), 'application/json')
 }
 
 function exportMarkdown(r: SearchResult): void {
   const lines: string[] = [
-    `# Archive Sentinel — Evidence Report`,
+    `# Archive Sentinal — Evidence Report`,
     ``,
     `- **Query:** ${r.query}`,
     `- **Searched:** ${r.searchedAt}`,
@@ -75,7 +75,7 @@ function exportMarkdown(r: SearchResult): void {
       `  - Citation: ${e.citation}`,
     )
   }
-  download(`archive-sentinel-${r.query.replace(/[^a-z0-9]+/gi, '_')}.md`, lines.join('\n'), 'text/markdown')
+  download(`archive-sentinal-${r.query.replace(/[^a-z0-9]+/gi, '_')}.md`, lines.join('\n'), 'text/markdown')
 }
 
 interface HistoryEntry {
@@ -292,7 +292,7 @@ export function App() {
       <header>
         <div className="header-row">
           <div>
-            <h1>Archive Sentinel</h1>
+            <h1>Archive Sentinal</h1>
             <p className="sub">Time Machine Search — one query, every archive.</p>
           </div>
           <button className="gear" onClick={() => setShowSettings((v) => !v)} title="Appearance">⚙</button>

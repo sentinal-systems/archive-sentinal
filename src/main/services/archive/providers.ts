@@ -1,7 +1,7 @@
 import type { CompiledQuery, HistoricalProvider, TimelineEvent } from '@shared/types'
 import { fetchPaced, familyPacer, type Pacer } from './rate-limit'
 
-const UA = 'ArchiveSentinel/0.1 (+https://sentinal-systems.uk)'
+const UA = 'ArchiveSentinal/0.1 (+https://sentinal-systems.uk)'
 // Wayback domain scans are server-side heavy and routinely exceed 20s on
 // densely-archived domains. 30s upper bound; on timeout we degrade to a
 // narrower exact-URL query rather than keep the operator waiting.

@@ -1,4 +1,4 @@
-# Archive Sentinel — SCOPE (spike)
+# Archive Sentinal — SCOPE (spike)
 
 Historical web / media / evidence reconstruction platform. Abstraction
 and correlation layer across archival providers — not just a Wayback
