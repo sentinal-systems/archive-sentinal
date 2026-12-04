@@ -55,6 +55,8 @@ export interface CompiledQuery {
   /** Inclusive date bounds, YYYY-MM-DD. */
   from?: string
   to?: string
+  /** Extra canonical URLs for the same entity (alias expansion). */
+  aliases?: string[]
   ai: boolean
 }
 

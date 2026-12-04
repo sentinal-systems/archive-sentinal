@@ -13,6 +13,11 @@ const api = {
     ipcRenderer.invoke('archive:cases:save', name, args, note),
   deleteCase: (id: string): Promise<CaseEntry[]> =>
     ipcRenderer.invoke('archive:cases:delete', id),
+  diff: (urlA: string, urlB: string) =>
+    ipcRenderer.invoke('archive:diff', urlA, urlB) as Promise<{
+      ok: boolean; error?: string; added: string[]; removed: string[]
+      unchanged: number; truncated: boolean
+    }>,
 }
 
 contextBridge.exposeInMainWorld('archiveApi', api)

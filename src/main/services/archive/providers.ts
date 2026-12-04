@@ -63,7 +63,19 @@ class WaybackProvider implements HistoricalProvider {
       }
     }
 
-    for (const r of rows.slice(1)) {
+    // Alias expansion — same entity under other canonical URLs
+    // (YouTube @handle ↔ /channel/UC…). Monthly collapse, non-fatal.
+    const aliasRows: string[][][] = []
+    for (const alias of query.aliases ?? []) {
+      try {
+        const aq = encodeURIComponent(alias)
+        const aliasCdx = `https://web.archive.org/cdx/search/cdx?url=${aq}&output=json&fl=${fields}&collapse=timestamp:6&limit=2000${dp}`
+        aliasRows.push((await fetchJson(aliasCdx, CDX_TIMEOUT_MS, this.pacer)) as string[][])
+      } catch { /* alias failures are non-fatal */ }
+    }
+    const allRows = [rows, ...aliasRows].flatMap((r) => r.slice(1))
+
+    for (const r of allRows) {
       const [ts, original, status, mime, digest] = r
       if (!ts || !original) continue
       const epoch = Math.floor(Date.parse(`${ts.slice(0, 4)}-${ts.slice(4, 6)}-${ts.slice(6, 8)}T00:00:00Z`) / 1000)

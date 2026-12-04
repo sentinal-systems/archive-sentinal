@@ -5,6 +5,7 @@ import { getDataDir } from '../../runtime-paths'
 import type { EntitySummary, ProviderReport, SearchArgs, SearchResult, TimelineEvent } from '@shared/types'
 import { createProviders } from './providers'
 import { compileQuery } from './query-understand'
+import { resolveAliases } from './aliases'
 
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000
 
@@ -72,6 +73,7 @@ export function listProviders(): { id: string; name: string }[] {
  */
 export async function searchArchive(args: SearchArgs): Promise<SearchResult> {
   const compiled = await compileQuery(args)
+  compiled.aliases = await resolveAliases(compiled)
   if (!compiled.raw && compiled.terms.length === 0) throw new Error('Empty query')
 
   const cacheKey = [compiled.raw, args.keywords ?? '', compiled.from ?? '', compiled.to ?? ''].join('|')

@@ -242,3 +242,15 @@ button.ghost {
 button.ghost:hover { color: var(--text); border-color: var(--accent); }
 
 .empty, .hint { color: var(--dim); }
+
+.diff { margin-top: 12px; border-top: 1px solid var(--border); padding-top: 10px; max-height: 50vh; overflow-y: auto; }
+.diff-line {
+  font-family: var(--font-mono, monospace);
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  margin: 2px 0;
+  word-break: break-all;
+}
+.diff-added { background: rgba(76, 175, 80, 0.15); color: #81c784; }
+.diff-removed { background: rgba(244, 67, 54, 0.12); color: #e57373; }

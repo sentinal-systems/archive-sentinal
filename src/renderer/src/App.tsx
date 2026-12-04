@@ -14,6 +14,10 @@ declare global {
       cases: () => Promise<CaseEntry[]>
       saveCase: (name: string, args: SearchArgs, note?: string) => Promise<CaseEntry[]>
       deleteCase: (id: string) => Promise<CaseEntry[]>
+      diff: (urlA: string, urlB: string) => Promise<{
+        ok: boolean; error?: string; added: string[]; removed: string[]
+        unchanged: number; truncated: boolean
+      }>
     }
   }
 }
@@ -133,6 +137,10 @@ export function App() {
   const [selected, setSelected] = useState<TimelineEvent | null>(null)
   const [cases, setCases] = useState<CaseEntry[]>([])
   const [lastArgs, setLastArgs] = useState<SearchArgs | null>(null)
+  const [pinA, setPinA] = useState<TimelineEvent | null>(null)
+  const [pinB, setPinB] = useState<TimelineEvent | null>(null)
+  const [diff, setDiff] = useState<Awaited<ReturnType<Window['archiveApi']['diff']>> | null>(null)
+  const [diffBusy, setDiffBusy] = useState(false)
 
   useEffect(() => {
     window.archiveApi.providers().then(setProviders).catch(() => {})
@@ -162,6 +170,9 @@ export function App() {
     setBusy(true)
     setError(null)
     setSelected(null)
+    setPinA(null)
+    setPinB(null)
+    setDiff(null)
     try {
       const res = await window.archiveApi.search(a)
       setResult(res)
@@ -462,7 +473,63 @@ export function App() {
             >
               Copy citation
             </button>
+            {selected.url && (
+              <>
+                <button
+                  className="ghost"
+                  title={pinA === selected ? 'Pinned as A' : 'Pin this capture as diff side A'}
+                  onClick={() => { setPinA(pinA === selected ? null : selected); setDiff(null) }}
+                >
+                  {pinA === selected ? 'A ✓' : 'Pin A'}
+                </button>
+                <button
+                  className="ghost"
+                  title={pinB === selected ? 'Pinned as B' : 'Pin this capture as diff side B'}
+                  onClick={() => { setPinB(pinB === selected ? null : selected); setDiff(null) }}
+                >
+                  {pinB === selected ? 'B ✓' : 'Pin B'}
+                </button>
+              </>
+            )}
           </div>
+          {pinA && pinB && pinA.url && pinB.url && (
+            <div className="export-row">
+              <button
+                className="ghost"
+                disabled={diffBusy}
+                onClick={async () => {
+                  setDiffBusy(true)
+                  try { setDiff(await window.archiveApi.diff(pinA.url!, pinB.url!)) }
+                  finally { setDiffBusy(false) }
+                }}
+              >
+                {diffBusy ? 'Diffing…' : `Diff ${pinA.timestamp.slice(0, 10)} → ${pinB.timestamp.slice(0, 10)}`}
+              </button>
+              <button className="ghost" onClick={() => { setPinA(null); setPinB(null); setDiff(null) }}>
+                Clear pins
+              </button>
+            </div>
+          )}
+          {diff && (
+            <div className="diff">
+              {!diff.ok ? (
+                <p className="meta">Diff failed: {diff.error}</p>
+              ) : (
+                <>
+                  <p className="meta">
+                    {diff.unchanged} unchanged lines · {diff.removed.length} removed · {diff.added.length} added
+                    {diff.truncated ? ' · (capped)' : ''}
+                  </p>
+                  {diff.removed.map((l, i) => (
+                    <div key={`r${i}`} className="diff-line diff-removed">− {l.slice(0, 200)}</div>
+                  ))}
+                  {diff.added.map((l, i) => (
+                    <div key={`a${i}`} className="diff-line diff-added">+ {l.slice(0, 200)}</div>
+                  ))}
+                </>
+              )}
+            </div>
+          )}
           {!waybackEmbedUrl(selected) && (
             <p className="meta">No in-app preview for this source — use Open ↗.</p>
           )}

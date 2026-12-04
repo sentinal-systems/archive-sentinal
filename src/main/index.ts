@@ -3,6 +3,7 @@ import { join } from 'path'
 import { setDataDir } from './runtime-paths'
 import { searchArchive, listProviders } from './services/archive/aggregate'
 import { listCases, saveCase, deleteCase, type CaseEntry } from './services/archive/cases'
+import { diffSnapshots, type DiffResult } from './services/archive/diff'
 import type { SearchArgs } from '@shared/types'
 
 function createWindow(): void {
@@ -35,6 +36,7 @@ app.whenReady().then(() => {
   ipcMain.handle('archive:cases', () => listCases())
   ipcMain.handle('archive:cases:save', (_e, name: string, args: SearchArgs, note?: string) => saveCase(name, args, note))
   ipcMain.handle('archive:cases:delete', (_e, id: string) => deleteCase(id))
+  ipcMain.handle('archive:diff', (_e, urlA: string, urlB: string): Promise<DiffResult> => diffSnapshots(urlA, urlB))
   ipcMain.handle('shell:open-external', (_e, url: string) => {
     if (typeof url === 'string' && /^https?:\/\//i.test(url)) return shell.openExternal(url)
   })
