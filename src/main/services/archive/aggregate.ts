@@ -2,7 +2,7 @@ import { createHash } from 'crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs'
 import { join } from 'path'
 import { getDataDir } from '../../runtime-paths'
-import type { ProviderReport, SearchArgs, SearchResult, TimelineEvent } from '@shared/types'
+import type { EntitySummary, ProviderReport, SearchArgs, SearchResult, TimelineEvent } from '@shared/types'
 import { createProviders } from './providers'
 import { compileQuery } from './query-understand'
 
@@ -126,11 +126,32 @@ export async function searchArchive(args: SearchArgs): Promise<SearchResult> {
     (e) => e.kind !== 'closest' || !captured.has(`${e.timestamp.slice(0, 7)}|${urlKey(e.target ?? e.url)}`),
   )
 
+  // Entity summary — distinct targets with coverage stats. Foundation for
+  // correlation/entity-resolution work; cheap to compute now.
+  const entMap = new Map<string, EntitySummary & { _sources: Set<string> }>()
+  for (const e of deduped) {
+    const key = urlKey(e.target ?? e.url) || e.title
+    let ent = entMap.get(key)
+    if (!ent) {
+      ent = { target: e.target ?? e.url ?? e.title, events: 0, first: e.timestamp, last: e.timestamp, sources: [], _sources: new Set() }
+      entMap.set(key, ent)
+    }
+    ent.events++
+    ent._sources.add(e.source)
+    if (e.timestamp < ent.first) ent.first = e.timestamp
+    if (e.timestamp > ent.last) ent.last = e.timestamp
+  }
+  const entities: EntitySummary[] = [...entMap.values()]
+    .map(({ _sources, ...rest }) => ({ ...rest, sources: [..._sources].sort() }))
+    .sort((a, b) => b.events - a.events)
+    .slice(0, 25)
+
   const result: SearchResult = {
     query: compiled.raw || compiled.terms.join(' '),
     searchedAt: new Date().toISOString(),
     interpretation: compiled,
     events: deduped,
+    entities,
     providers: reports,
   }
   writeCache(cacheKey, result)

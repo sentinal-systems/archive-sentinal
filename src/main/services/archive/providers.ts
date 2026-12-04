@@ -221,6 +221,130 @@ class CommonCrawlProvider implements HistoricalProvider {
   }
 }
 
+/** YouTube — metadata recovery via oEmbed + Invidious instances.
+ *  Wayback CDX already covers page snapshots; this adds *what the video
+ *  was* (title, channel, upload date) even when the page is gone. */
+class YouTubeProvider implements HistoricalProvider {
+  id = 'youtube'
+  name = 'YouTube Metadata (oEmbed + Invidious)'
+  note?: string
+  private pacer = familyPacer('youtube', 1, 3)
+
+  private static VIDEO_RE = /(?:youtube\.com\/(?:watch\?[^ ]*v=|shorts\/|embed\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/
+  private static CHANNEL_RE = /youtube\.com\/(?:@([A-Za-z0-9_.-]+)|channel\/(UC[A-Za-z0-9_-]+)|c\/([^/]+)|user\/([^/]+))/
+
+  async search(query: CompiledQuery): Promise<TimelineEvent[]> {
+    this.note = undefined
+    const target = query.primaryTarget ?? query.raw
+    const events: TimelineEvent[] = []
+    const vm = target.match(YouTubeProvider.VIDEO_RE)
+    const cm = !vm ? target.match(YouTubeProvider.CHANNEL_RE) : null
+    if (!vm && !cm) {
+      this.note = 'not a YouTube URL'
+      return events
+    }
+
+    if (vm) {
+      const id = vm[1]
+      const watchUrl = `https://www.youtube.com/watch?v=${id}`
+      // oEmbed — keyless, gives title/author even for region-blocked videos.
+      try {
+        const res = await fetchPaced(
+          `https://www.youtube.com/oembed?url=${encodeURIComponent(watchUrl)}&format=json`,
+          { timeoutMs: TIMEOUT_MS, pacer: this.pacer, headers: { 'User-Agent': UA } },
+        )
+        if (res.ok) {
+          const d = (await res.json()) as { title?: string; author_name?: string }
+          events.push({
+            timestamp: new Date().toISOString(),
+            epoch: Math.floor(Date.now() / 1000),
+            kind: 'media',
+            title: `▶ ${d.title ?? 'YouTube video'} — ${d.author_name ?? 'unknown channel'}`,
+            url: watchUrl,
+            target: watchUrl,
+            source: this.id,
+            confidence: 'medium',
+            citation: `youtube.com oEmbed metadata for video ${id}`,
+          })
+        }
+      } catch { /* oEmbed is best-effort */ }
+
+      // Invidious instances — public API mirrors, may have upload date/description.
+      const instances = (process.env.YT_INVIDIOUS ?? 'yewtu.be,inv.nadeko.net,iv.melmac.space')
+        .split(',').map((s) => s.trim()).filter(Boolean)
+      for (const inst of instances.slice(0, 2)) {
+        try {
+          const res = await fetchPaced(`https://${inst}/api/v1/videos/${id}`, {
+            timeoutMs: TIMEOUT_MS, pacer: this.pacer, headers: { 'User-Agent': UA },
+          })
+          if (!res.ok) continue
+          const d = (await res.json()) as {
+            title?: string; author?: string; published?: number; description?: string; lengthSeconds?: number
+          }
+          const ts = d.published ? new Date(d.published * 1000).toISOString() : new Date().toISOString()
+          const epoch = d.published ?? Math.floor(Date.now() / 1000)
+          const dur = d.lengthSeconds ? ` · ${Math.floor(d.lengthSeconds / 60)}m` : ''
+          events.push({
+            timestamp: ts,
+            epoch,
+            kind: 'media',
+            title: `▶ ${d.title ?? 'YouTube video'} — ${d.author ?? 'unknown'}${dur}`,
+            url: watchUrl,
+            target: watchUrl,
+            source: this.id,
+            confidence: 'medium',
+            citation: `Invidious ${inst} metadata for video ${id}`,
+          })
+          if (d.description) {
+            events.push({
+              timestamp: ts,
+              epoch,
+              kind: 'mention',
+              title: `description: ${d.description.slice(0, 140).replace(/\n/g, ' ')}`,
+              url: watchUrl,
+              target: watchUrl,
+              source: this.id,
+              confidence: 'low',
+              citation: `Invidious ${inst} description excerpt for video ${id}`,
+            })
+          }
+          break // first healthy instance wins
+        } catch { /* try next instance */ }
+      }
+    } else if (cm) {
+      const handle = cm[1] ? `@${cm[1]}` : target
+      try {
+        const res = await fetchPaced(
+          `https://www.youtube.com/oembed?url=${encodeURIComponent(handle)}&format=json`,
+          { timeoutMs: TIMEOUT_MS, pacer: this.pacer, headers: { 'User-Agent': UA } },
+        )
+        if (res.ok) {
+          const d = (await res.json()) as { title?: string; author_name?: string }
+          events.push({
+            timestamp: new Date().toISOString(),
+            epoch: Math.floor(Date.now() / 1000),
+            kind: 'media',
+            title: `▶ channel: ${d.title ?? handle}`,
+            url: target,
+            target,
+            source: this.id,
+            confidence: 'medium',
+            citation: `youtube.com oEmbed channel metadata for ${handle}`,
+          })
+        }
+      } catch { /* best-effort */ }
+    }
+
+    if (events.length === 0) this.note = 'no YouTube metadata recovered'
+    return events
+  }
+}
+
 export function createProviders(): HistoricalProvider[] {
-  return [new WaybackProvider(), new ArchiveOrgProvider(), new CommonCrawlProvider()]
+  return [
+    new WaybackProvider(),
+    new ArchiveOrgProvider(),
+    new CommonCrawlProvider(),
+    new YouTubeProvider(),
+  ]
 }

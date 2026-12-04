@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { ProviderReport, SearchArgs, SearchResult, TimelineEvent } from '@shared/types'
+import type { CaseEntry, ProviderReport, SearchArgs, SearchResult, TimelineEvent } from '@shared/types'
 import {
   FONTS, PRESETS, applyTheme, loadThemeState, saveThemeState,
   type ThemeState,
@@ -11,6 +11,9 @@ declare global {
       search: (args: SearchArgs) => Promise<SearchResult>
       providers: () => Promise<{ id: string; name: string }[]>
       openExternal: (url: string) => Promise<void>
+      cases: () => Promise<CaseEntry[]>
+      saveCase: (name: string, args: SearchArgs, note?: string) => Promise<CaseEntry[]>
+      deleteCase: (id: string) => Promise<CaseEntry[]>
     }
   }
 }
@@ -21,6 +24,7 @@ const KIND_COLOR: Record<string, string> = {
   item: '#ffb74d',
   closest: '#ba68c8',
   mention: '#90a4ae',
+  media: '#f48fb1',
 }
 
 function download(name: string, content: string, mime: string): void {
@@ -127,9 +131,12 @@ export function App() {
   const [showSettings, setShowSettings] = useState(false)
   const [history, setHistory] = useState<HistoryEntry[]>(() => loadHistory())
   const [selected, setSelected] = useState<TimelineEvent | null>(null)
+  const [cases, setCases] = useState<CaseEntry[]>([])
+  const [lastArgs, setLastArgs] = useState<SearchArgs | null>(null)
 
   useEffect(() => {
     window.archiveApi.providers().then(setProviders).catch(() => {})
+    window.archiveApi.cases().then(setCases).catch(() => {})
   }, [])
 
   useEffect(() => {
@@ -158,6 +165,7 @@ export function App() {
     try {
       const res = await window.archiveApi.search(a)
       setResult(res)
+      setLastArgs(a)
       setHistory(
         pushHistory({
           args: a,
@@ -329,7 +337,29 @@ export function App() {
             <div className="export-row">
               <button className="ghost" onClick={() => exportJson(result)}>Export JSON</button>
               <button className="ghost" onClick={() => exportMarkdown(result)}>Export report (.md)</button>
+              {lastArgs && (
+                <button
+                  className="ghost"
+                  onClick={async () => {
+                    const name = (lastArgs.query || lastArgs.keywords || 'untitled').slice(0, 60)
+                    setCases(await window.archiveApi.saveCase(name, lastArgs))
+                  }}
+                >
+                  Save case
+                </button>
+              )}
             </div>
+
+            {result.entities && result.entities.length > 0 && (
+              <div className="entities">
+                <span className="recent-label">Targets</span>
+                {result.entities.slice(0, 10).map((ent, i) => (
+                  <span key={i} className="chip" title={`${ent.first.slice(0, 10)} → ${ent.last.slice(0, 10)} · ${ent.sources.join(', ')}`}>
+                    {ent.target.length > 60 ? ent.target.slice(0, 57) + '…' : ent.target} · {ent.events}
+                  </span>
+                ))}
+              </div>
+            )}
           </section>
 
           <section className="timeline">
@@ -368,6 +398,33 @@ export function App() {
             ))}
           </section>
         </>
+      )}
+
+      {cases.length > 0 && (
+        <section className="cases">
+          <h2>Cases</h2>
+          {cases.map((c) => (
+            <div key={c.id} className="case-row">
+              <button
+                className="case-load"
+                title={`${c.createdAt} — click to re-run`}
+                onClick={() => {
+                  fillFromArgs(c.args)
+                  run(c.args)
+                }}
+              >
+                {c.name}
+              </button>
+              <button
+                className="case-del"
+                title="Delete case"
+                onClick={async () => setCases(await window.archiveApi.deleteCase(c.id))}
+              >
+                ×
+              </button>
+            </div>
+          ))}
+        </section>
       )}
 
       {!result && !busy && providers.length > 0 && (

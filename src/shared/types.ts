@@ -4,7 +4,7 @@
  * these types. UI/investigation code only ever sees these.
  */
 
-export type EventKind = 'snapshot' | 'capture' | 'item' | 'closest' | 'mention'
+export type EventKind = 'snapshot' | 'capture' | 'item' | 'closest' | 'mention' | 'media'
 export type Confidence = 'high' | 'medium' | 'low'
 
 export interface TimelineEvent {
@@ -66,11 +66,31 @@ export interface SearchArgs {
   to?: string
 }
 
+/** A saved investigation case — a named, revisitable search definition. */
+export interface CaseEntry {
+  id: string
+  name: string
+  args: SearchArgs
+  note?: string
+  createdAt: string
+}
+
+/** A distinct archived target surfaced by a search — the seed of entity
+ *  resolution / correlation later. */
+export interface EntitySummary {
+  target: string
+  events: number
+  first: string
+  last: string
+  sources: string[]
+}
+
 export interface SearchResult {
   query: string
   searchedAt: string
   interpretation?: CompiledQuery
   events: TimelineEvent[]
+  entities?: EntitySummary[]
   providers: ProviderReport[]
 }
 

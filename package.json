@@ -8,7 +8,29 @@
     "dev": "electron-vite dev",
     "build": "electron-vite build",
     "preview": "electron-vite preview",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "dist:win": "npm run build && electron-builder --win",
+    "dist:portable": "npm run build && electron-builder --win portable"
+  },
+  "build": {
+    "appId": "uk.sentinal-systems.archive-sentinel",
+    "productName": "Archive Sentinel",
+    "directories": { "output": "./dist" },
+    "files": ["out/**/*", "package.json", "!**/*.map"],
+    "win": {
+      "target": [
+        { "target": "nsis", "arch": ["x64"] },
+        { "target": "portable", "arch": ["x64"] }
+      ]
+    },
+    "nsis": {
+      "artifactName": "Archive-Sentinel-Setup-${version}.${ext}",
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    },
+    "portable": {
+      "artifactName": "Archive-Sentinel-${version}-portable.${ext}"
+    }
   },
   "dependencies": {
     "react": "^18.3.1",

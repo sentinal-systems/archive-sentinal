@@ -173,6 +173,37 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 1px; color: var
 .month li { cursor: pointer; }
 .month li.sel { background: var(--panel); outline: 1px solid var(--accent); }
 
+.entities { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
+
+.cases { margin-bottom: 24px; }
+.case-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+}
+.case-load {
+  flex: 1;
+  text-align: left;
+  background: transparent;
+  border: none;
+  color: var(--text);
+  font-size: 13px;
+  cursor: pointer;
+  padding: 4px 6px;
+  border-radius: 6px;
+}
+.case-load:hover { background: var(--panel); }
+.case-del {
+  background: transparent;
+  border: none;
+  color: var(--dim);
+  font-size: 16px;
+  cursor: pointer;
+  padding: 2px 8px;
+}
+.case-del:hover { color: #ff9db1; }
+
 .detail {
   position: fixed;
   top: 0;

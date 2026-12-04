@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { SearchArgs, SearchResult } from '@shared/types'
+import type { CaseEntry, SearchArgs, SearchResult } from '@shared/types'
 
 const api = {
   search: (args: SearchArgs): Promise<SearchResult> =>
@@ -8,6 +8,11 @@ const api = {
     ipcRenderer.invoke('archive:providers'),
   openExternal: (url: string): Promise<void> =>
     ipcRenderer.invoke('shell:open-external', url),
+  cases: (): Promise<CaseEntry[]> => ipcRenderer.invoke('archive:cases'),
+  saveCase: (name: string, args: SearchArgs, note?: string): Promise<CaseEntry[]> =>
+    ipcRenderer.invoke('archive:cases:save', name, args, note),
+  deleteCase: (id: string): Promise<CaseEntry[]> =>
+    ipcRenderer.invoke('archive:cases:delete', id),
 }
 
 contextBridge.exposeInMainWorld('archiveApi', api)
